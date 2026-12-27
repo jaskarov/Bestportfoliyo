@@ -9,6 +9,15 @@ export type LeadPayload = {
   bookingTime?: string;
 };
 
+const CLIENT_FETCH_TIMEOUT_MS = 10000;
+
+export const buildMailtoHref = (lead: LeadPayload): string =>
+  `mailto:salomh46@gmail.com?subject=${encodeURIComponent(
+    lead.source === 'booking' ? 'New Booking Request' : 'New Portfolio Inquiry'
+  )}&body=${encodeURIComponent(
+    `Name: ${lead.name}\nEmail: ${lead.email}\n\nMessage:\n${lead.message || 'No message provided'}\n\nBooking Date: ${lead.bookingDate || 'N/A'}\nBooking Time: ${lead.bookingTime || 'N/A'}`
+  )}`;
+
 // 1. Secure Serverless Endpoint (Vercel /api/contact - Zero Secret Leakage)
 const maybeSendServerless = async (lead: LeadPayload): Promise<boolean> => {
   try {
@@ -16,14 +25,15 @@ const maybeSendServerless = async (lead: LeadPayload): Promise<boolean> => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(lead),
+      signal: AbortSignal.timeout(CLIENT_FETCH_TIMEOUT_MS),
     });
 
     if (res.ok) {
       const data = await res.json();
-      return !!data.success;
+      return Boolean(data?.success);
     }
   } catch {
-    // If running in local preview or serverless is unavailable, gracefully fall through
+    // If running in local preview or serverless is unavailable, fall through to optional providers.
   }
   return false;
 };
@@ -48,6 +58,7 @@ const maybeSendFormspree = async (lead: LeadPayload): Promise<boolean> => {
         bookingDate: lead.bookingDate || '',
         bookingTime: lead.bookingTime || '',
       }),
+      signal: AbortSignal.timeout(CLIENT_FETCH_TIMEOUT_MS),
     });
 
     return response.ok;
@@ -81,6 +92,7 @@ const maybeSendEmailjs = async (lead: LeadPayload): Promise<boolean> => {
           booking_time: lead.bookingTime || 'N/A',
         },
       }),
+      signal: AbortSignal.timeout(CLIENT_FETCH_TIMEOUT_MS),
     });
 
     return response.ok;
@@ -90,33 +102,17 @@ const maybeSendEmailjs = async (lead: LeadPayload): Promise<boolean> => {
 };
 
 export const sendLead = async (lead: LeadPayload): Promise<boolean> => {
-  // First try secure serverless function (which delivers to Telegram + Webhook safely)
   const serverlessSuccess = await maybeSendServerless(lead);
   if (serverlessSuccess) {
     return true;
   }
 
-  // Next try external form endpoints
   const fallbackResults = await Promise.allSettled([
     maybeSendFormspree(lead),
     maybeSendEmailjs(lead),
   ]);
 
-  const anyFallbackSuccess = fallbackResults.some(
+  return fallbackResults.some(
     (res) => res.status === 'fulfilled' && res.value === true
   );
-
-  if (anyFallbackSuccess) {
-    return true;
-  }
-
-  // Final fallback to mailto if all API channels fail
-  const fallbackMailto = `mailto:salomh46@gmail.com?subject=${encodeURIComponent(
-    lead.source === 'booking' ? 'New Booking Request' : 'New Portfolio Inquiry'
-  )}&body=${encodeURIComponent(
-    `Name: ${lead.name}\nEmail: ${lead.email}\n\nMessage:\n${lead.message || 'No message provided'}\n\nBooking Date: ${lead.bookingDate || 'N/A'}\nBooking Time: ${lead.bookingTime || 'N/A'}`
-  )}`;
-
-  window.location.href = fallbackMailto;
-  return false;
 };

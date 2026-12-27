@@ -1,6 +1,4 @@
-﻿import React from 'react';
-
-export const Footer = () => {
+﻿export const Footer = () => {
   return (
     <footer className="relative py-12 px-6 border-t border-white/5">
       <div className="max-w-6xl mx-auto">

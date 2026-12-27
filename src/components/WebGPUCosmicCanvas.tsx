@@ -2,35 +2,128 @@ import React, { useEffect, useRef, useState } from 'react';
 
 /**
  * WebGPUCosmicCanvas — Tier-1 Hybrid WebGPU & WGSL Compute Shader Particle Engine.
- * 
+ *
  * Capabilities:
- * - Runs 100,000+ gravitational cosmic dust particles at 120 FPS via WebGPU compute shaders.
- * - Simulates a central quantum black hole gravitational lens with mouse attractor physics.
- * - 100% Graceful WebGL/Canvas fallback for devices without WebGPU support.
+ * - Runs 80,000 gravitational cosmic dust particles via WebGPU compute shaders.
+ * - Simulates a central quantum gravitational lens with real viewport aspect correction.
+ * - Graceful Canvas 2D fallback for devices without WebGPU support or after device loss.
  */
 export const WebGPUCosmicCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [engineMode, setEngineMode] = useState<'webgpu' | 'webgl-fallback' | 'checking'>('checking');
+  const [engineMode, setEngineMode] = useState<'webgpu' | 'canvas2d-fallback' | 'checking'>('checking');
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     let isDisposed = false;
-    let animId: number;
+    let animId = 0;
+    let activeMode: 'webgpu' | 'canvas2d' | 'none' = 'none';
+    let gpuDevice: GPUDevice | null = null;
+    let fallbackCtx: CanvasRenderingContext2D | null = null;
+    let canvasAspect = 1;
+    let logicalWidth = 1;
+    let logicalHeight = 1;
+
+    const getDisplaySize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(1, Math.round(rect.width || window.innerWidth));
+      const height = Math.max(1, Math.round(rect.height || window.innerHeight));
+      return { width, height };
+    };
+
+    const syncCanvasSize = (maxDpr: number) => {
+      const { width, height } = getDisplaySize();
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+      logicalWidth = width;
+      logicalHeight = height;
+      canvasAspect = width / height;
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
+      if (activeMode === 'canvas2d' && fallbackCtx) {
+        fallbackCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    };
 
     const mousePos = { x: 0, y: 0, active: 0 };
     const handlePointerMove = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       mousePos.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mousePos.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
       mousePos.active = 1;
     };
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
 
-    // -------------------------------------------------------------
-    // 1. WebGPU Initialization with WGSL Compute Shader
-    // -------------------------------------------------------------
+    const destroyDevice = () => {
+      if (gpuDevice) {
+        const dev = gpuDevice;
+        gpuDevice = null;
+        try {
+          dev.destroy();
+        } catch {
+          // Ignore already-destroyed GPU device.
+        }
+      }
+    };
+
+    const initFallback = () => {
+      if (isDisposed || activeMode === 'canvas2d') return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      activeMode = 'canvas2d';
+      fallbackCtx = ctx;
+      syncCanvasSize(2);
+
+      const numParticles = 600;
+      const makeRadius = () =>
+        50 + Math.random() * (Math.min(logicalWidth, logicalHeight) * 0.45);
+      const particles = Array.from({ length: numParticles }, () => ({
+        rNorm: makeRadius() / Math.max(1, Math.min(logicalWidth, logicalHeight)),
+        angle: Math.random() * Math.PI * 2,
+        speed: (0.002 + Math.random() * 0.003) * (Math.random() > 0.5 ? 1 : -1),
+        size: 0.8 + Math.random() * 1.6,
+        color: Math.random() > 0.5 ? 'rgba(212,175,55,' : 'rgba(0,240,255,',
+        alpha: 0.2 + Math.random() * 0.4,
+      }));
+
+      const fallbackLoop = () => {
+        if (isDisposed) return;
+        ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+
+        const cx = logicalWidth / 2;
+        const cy = logicalHeight / 2;
+        const baseScale = Math.min(logicalWidth, logicalHeight);
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.angle += p.speed;
+          const r = p.rNorm * baseScale;
+          const x = cx + Math.cos(p.angle) * r;
+          const y = cy + Math.sin(p.angle) * r * 0.6;
+
+          ctx.fillStyle = `${p.color}${p.alpha})`;
+          ctx.beginPath();
+          ctx.arc(x, y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        animId = requestAnimationFrame(fallbackLoop);
+      };
+
+      animId = requestAnimationFrame(fallbackLoop);
+      setEngineMode('canvas2d-fallback');
+    };
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      cancelAnimationFrame(animId);
+      destroyDevice();
+      initFallback();
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+
     const initWebGPU = async (): Promise<boolean> => {
       if (!navigator.gpu) return false;
 
@@ -39,14 +132,28 @@ export const WebGPUCosmicCanvas: React.FC = () => {
         if (!adapter || isDisposed) return false;
 
         const device = await adapter.requestDevice();
-        if (isDisposed) return false;
+        if (isDisposed) {
+          device.destroy();
+          return false;
+        }
+        gpuDevice = device;
+
+        device.lost.then((info) => {
+          if (isDisposed || info.reason === 'destroyed') return;
+          cancelAnimationFrame(animId);
+          destroyDevice();
+          initFallback();
+        });
 
         const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
-        if (!context) return false;
+        if (!context) {
+          destroyDevice();
+          return false;
+        }
 
         const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
-        canvas.width = window.innerWidth * Math.min(window.devicePixelRatio, 1.5);
-        canvas.height = window.innerHeight * Math.min(window.devicePixelRatio, 1.5);
+        activeMode = 'webgpu';
+        syncCanvasSize(1.5);
 
         context.configure({
           device,
@@ -54,41 +161,33 @@ export const WebGPUCosmicCanvas: React.FC = () => {
           alphaMode: 'premultiplied',
         });
 
-        // 75,000 - 100,000 particles
         const numParticles = 80000;
-        const particleByteSize = 32; // pos(2), vel(2), color(3), life(1) = 8 floats = 32 bytes
+        const particleByteSize = 32; // pos(2), vel(2), color(3), life(1) = 8 floats
         const initialParticleData = new Float32Array(numParticles * 8);
 
         for (let i = 0; i < numParticles; i++) {
           const idx = i * 8;
           const radius = 0.15 + Math.random() * 1.6;
           const angle = Math.random() * Math.PI * 2;
-          // Position
           initialParticleData[idx + 0] = Math.cos(angle) * radius;
           initialParticleData[idx + 1] = Math.sin(angle) * radius;
-          // Orbital Velocity (tangential)
           const speed = 0.0015 / Math.sqrt(radius);
           initialParticleData[idx + 2] = -Math.sin(angle) * speed;
           initialParticleData[idx + 3] = Math.cos(angle) * speed;
-          // Color (Champagne Gold / Cyan / Violet)
           const colorType = Math.random();
           if (colorType > 0.6) {
-            // Gold
             initialParticleData[idx + 4] = 0.95;
             initialParticleData[idx + 5] = 0.82;
             initialParticleData[idx + 6] = 0.45;
           } else if (colorType > 0.25) {
-            // Cyan
             initialParticleData[idx + 4] = 0.0;
             initialParticleData[idx + 5] = 0.94;
             initialParticleData[idx + 6] = 1.0;
           } else {
-            // Violet
             initialParticleData[idx + 4] = 0.65;
             initialParticleData[idx + 5] = 0.35;
             initialParticleData[idx + 6] = 0.98;
           }
-          // Life / Size factor
           initialParticleData[idx + 7] = 0.5 + Math.random() * 1.5;
         }
 
@@ -106,13 +205,13 @@ export const WebGPUCosmicCanvas: React.FC = () => {
         device.queue.writeBuffer(particleBuffers[0], 0, initialParticleData);
         device.queue.writeBuffer(particleBuffers[1], 0, initialParticleData);
 
-        // Uniforms buffer (time, mouseX, mouseY, mouseActive)
+        // Uniform buffer padded to 32 bytes (time, mouseX, mouseY, mouseActive, aspect, pad x3)
         const uniformBuffer = device.createBuffer({
-          size: 16,
+          size: 32,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
+        const uniformData = new Float32Array(8);
 
-        // WGSL Shaders: Compute + Render
         const wgslCode = `
           struct Particle {
             pos: vec2<f32>,
@@ -126,6 +225,10 @@ export const WebGPUCosmicCanvas: React.FC = () => {
             mouseX: f32,
             mouseY: f32,
             mouseActive: f32,
+            aspect: f32,
+            _pad0: f32,
+            _pad1: f32,
+            _pad2: f32,
           };
 
           @group(0) @binding(0) var<storage, read> currentParticles: array<Particle>;
@@ -140,28 +243,24 @@ export const WebGPUCosmicCanvas: React.FC = () => {
             var p = currentParticles[index];
             let center = vec2<f32>(0.0, 0.0);
             let distToCenter = length(p.pos - center);
-            let dirToCenter = normalize(center - p.pos);
+            let dirToCenter = select(vec2<f32>(0.0, 0.0), normalize(center - p.pos), distToCenter > 0.0001);
 
-            // Gravitational orbital pull toward center
             let gravity = 0.000035 / max(distToCenter * distToCenter, 0.02);
             p.vel += dirToCenter * gravity;
 
-            // Optional subtle mouse vortex
             if (uniforms.mouseActive > 0.5) {
               let mousePos = vec2<f32>(uniforms.mouseX, uniforms.mouseY);
               let distToMouse = length(p.pos - mousePos);
-              if (distToMouse < 0.8) {
+              if (distToMouse > 0.0001 && distToMouse < 0.8) {
                 let dirToMouse = normalize(mousePos - p.pos);
                 let mouseForce = 0.00005 / (distToMouse + 0.1);
                 p.vel += dirToMouse * mouseForce;
               }
             }
 
-            // Damping to maintain stable orbit
             p.vel *= 0.998;
             p.pos += p.vel;
 
-            // Respawn if collapsed into singularity or escaped boundary
             if (distToCenter < 0.05 || distToCenter > 2.2) {
               let angle = (f32(index) * 0.013) + uniforms.time * 0.1;
               let r = 0.5 + fract(sin(f32(index) * 78.233) * 43758.5453) * 1.2;
@@ -187,8 +286,7 @@ export const WebGPUCosmicCanvas: React.FC = () => {
             @location(3) life: f32,
           ) -> VertexOutput {
             var output: VertexOutput;
-            // Preserve aspect ratio
-            output.position = vec4<f32>(pos.x, pos.y * (16.0 / 9.0), 0.0, 1.0);
+            output.position = vec4<f32>(pos.x, pos.y * uniforms.aspect, 0.0, 1.0);
             output.color = color;
             output.life = life;
             return output;
@@ -203,7 +301,6 @@ export const WebGPUCosmicCanvas: React.FC = () => {
 
         const shaderModule = device.createShaderModule({ code: wgslCode });
 
-        // Compute Pipeline
         const computePipeline = device.createComputePipeline({
           layout: 'auto',
           compute: {
@@ -212,7 +309,6 @@ export const WebGPUCosmicCanvas: React.FC = () => {
           },
         });
 
-        // Render Pipeline with additive alpha blending
         const renderPipeline = device.createRenderPipeline({
           layout: 'auto',
           vertex: {
@@ -223,10 +319,10 @@ export const WebGPUCosmicCanvas: React.FC = () => {
                 arrayStride: particleByteSize,
                 stepMode: 'vertex',
                 attributes: [
-                  { shaderLocation: 0, offset: 0, format: 'float32x2' },  // pos
-                  { shaderLocation: 1, offset: 8, format: 'float32x2' },  // vel
-                  { shaderLocation: 2, offset: 16, format: 'float32x3' }, // color
-                  { shaderLocation: 3, offset: 28, format: 'float32' },   // life
+                  { shaderLocation: 0, offset: 0, format: 'float32x2' },
+                  { shaderLocation: 1, offset: 8, format: 'float32x2' },
+                  { shaderLocation: 2, offset: 16, format: 'float32x3' },
+                  { shaderLocation: 3, offset: 28, format: 'float32' },
                 ],
               },
             ],
@@ -277,25 +373,27 @@ export const WebGPUCosmicCanvas: React.FC = () => {
         ];
 
         let step = 0;
-        let startTime = performance.now();
+        const startTime = performance.now();
 
         const renderLoop = () => {
-          if (isDisposed) return;
+          if (isDisposed || !gpuDevice) return;
 
           const now = (performance.now() - startTime) * 0.001;
-          const uniformData = new Float32Array([now, mousePos.x, mousePos.y, mousePos.active]);
+          uniformData[0] = now;
+          uniformData[1] = mousePos.x;
+          uniformData[2] = mousePos.y;
+          uniformData[3] = mousePos.active;
+          uniformData[4] = canvasAspect;
           device.queue.writeBuffer(uniformBuffer, 0, uniformData);
 
           const commandEncoder = device.createCommandEncoder();
 
-          // 1. Compute Pass
           const computePass = commandEncoder.beginComputePass();
           computePass.setPipeline(computePipeline);
           computePass.setBindGroup(0, computeBindGroups[step % 2]);
           computePass.dispatchWorkgroups(Math.ceil(numParticles / 64));
           computePass.end();
 
-          // 2. Render Pass
           const textureView = context.getCurrentTexture().createView();
           const renderPass = commandEncoder.beginRenderPass({
             colorAttachments: [
@@ -322,62 +420,13 @@ export const WebGPUCosmicCanvas: React.FC = () => {
         setEngineMode('webgpu');
         return true;
       } catch (err) {
-        console.warn('WebGPU init failed, switching to WebGL fallback:', err);
+        console.warn('WebGPU init failed, switching to Canvas 2D fallback:', err);
+        destroyDevice();
+        activeMode = 'none';
         return false;
       }
     };
 
-    // -------------------------------------------------------------
-    // 2. WebGL / Canvas Fallback for older devices
-    // -------------------------------------------------------------
-    const initFallback = () => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-
-      const numParticles = 600;
-      const particles = Array.from({ length: numParticles }, () => {
-        const radius = 50 + Math.random() * (Math.min(canvas.width, canvas.height) * 0.45);
-        const angle = Math.random() * Math.PI * 2;
-        return {
-          r: radius,
-          angle,
-          speed: (0.002 + Math.random() * 0.003) * (Math.random() > 0.5 ? 1 : -1),
-          size: 0.8 + Math.random() * 1.6,
-          color: Math.random() > 0.5 ? 'rgba(212,175,55,' : 'rgba(0,240,255,',
-          alpha: 0.2 + Math.random() * 0.4,
-        };
-      });
-
-      const fallbackLoop = () => {
-        if (isDisposed) return;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        const cx = canvas.width / 2;
-        const cy = canvas.height / 2;
-
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          p.angle += p.speed;
-          const x = cx + Math.cos(p.angle) * p.r;
-          const y = cy + Math.sin(p.angle) * p.r * 0.6; // subtle elliptical tilt
-
-          ctx.fillStyle = `${p.color}${p.alpha})`;
-          ctx.beginPath();
-          ctx.arc(x, y, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        animId = requestAnimationFrame(fallbackLoop);
-      };
-
-      animId = requestAnimationFrame(fallbackLoop);
-      setEngineMode('webgl-fallback');
-    };
-
-    // Execute detection & start appropriate engine
     initWebGPU().then((success) => {
       if (!success && !isDisposed) {
         initFallback();
@@ -385,9 +434,10 @@ export const WebGPUCosmicCanvas: React.FC = () => {
     });
 
     const handleResize = () => {
-      if (canvas) {
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
+      if (activeMode === 'webgpu') {
+        syncCanvasSize(1.5);
+      } else if (activeMode === 'canvas2d') {
+        syncCanvasSize(2);
       }
     };
     window.addEventListener('resize', handleResize, { passive: true });
@@ -395,20 +445,26 @@ export const WebGPUCosmicCanvas: React.FC = () => {
     return () => {
       isDisposed = true;
       cancelAnimationFrame(animId);
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('resize', handleResize);
+      destroyDevice();
     };
   }, []);
 
   return (
     <div className="absolute inset-0 pointer-events-none overflow-hidden z-[1]">
       <canvas ref={canvasRef} className="w-full h-full block" />
-      
-      {/* Subtle Telemetry Beacon in Dev/Active Mode */}
+
       <div className="absolute bottom-4 left-6 hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/40 border border-white/5 backdrop-blur-md">
         <span className="h-1.5 w-1.5 rounded-full bg-[#00f0ff] animate-pulse" />
         <span className="text-[9px] font-mono tracking-widest text-white/40 uppercase">
-          ENGINE: {engineMode === 'webgpu' ? '⚡ WEBGPU 120FPS' : '✦ WEBGL COSMIC'}
+          ENGINE:{' '}
+          {engineMode === 'webgpu'
+            ? '⚡ WEBGPU 120FPS'
+            : engineMode === 'canvas2d-fallback'
+            ? '✦ CANVAS 2D COSMIC'
+            : 'INITIALIZING'}
         </span>
       </div>
     </div>

@@ -9,7 +9,6 @@ import {
   Timer,
   FolderKanban,
   Users,
-  Sparkles,
 } from 'lucide-react';
 
 /* ---------------------------------- Metrics ---------------------------------- */

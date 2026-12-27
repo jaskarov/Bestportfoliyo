@@ -1,5 +1,5 @@
 ﻿import { useRef, useState } from 'react';
-import { motion, useInView, AnimatePresence } from 'framer-motion';
+import { motion, useInView } from 'framer-motion';
 import {
   Search,
   Layers,
@@ -9,7 +9,6 @@ import {
   Compass,
   Clock3,
   FileCheck2,
-  Sparkles,
   ArrowRight,
 } from 'lucide-react';
 

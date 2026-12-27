@@ -8,11 +8,8 @@ import {
   Database, 
   Globe, 
   Cloud, 
-  Layers, 
   Bot, 
-  Zap, 
-  CheckCircle2, 
-  Terminal 
+  CheckCircle2 
 } from 'lucide-react';
 
 export const BudgetCalculatorSection = () => {

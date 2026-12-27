@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -8,24 +8,13 @@ import {
   ArrowRight,
   Activity,
   Sparkles,
-  AlertTriangle,
   Copy,
-  RotateCcw,
   Calendar,
-  SquareTerminal,
-  FileCode2,
-  ShieldCheck,
   Zap,
   Mic,
-  Volume2,
-  Code,
   Check,
   Send,
-  Sliders,
-  Radio,
-  Layers,
   MousePointer,
-  Cpu,
   Bot,
   FileText,
   Database,
@@ -87,7 +76,7 @@ const JsonValue = ({ value, indent }: { value: unknown; indent: number }) => {
 const UzPaymentDemo = () => {
   const [provider, setProvider] = useState<'click' | 'payme' | 'uzum' | 'paynet'>('click');
   const [amount, setAmount] = useState('150000');
-  const [orderId, setOrderId] = useState('ORD-9842');
+  const [orderId] = useState('ORD-9842');
   const [activeTab, setActiveTab] = useState<'sdk' | 'response'>('sdk');
   const [copied, setCopied] = useState(false);
   const [status, setStatus] = useState<'idle' | 'executing' | 'success'>('idle');

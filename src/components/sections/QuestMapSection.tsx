@@ -1,6 +1,6 @@
 ﻿import { useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
-import { Sparkles, Briefcase, Code2, GraduationCap, CheckCircle2 } from 'lucide-react';
+import { Sparkles, Briefcase, Code2, GraduationCap } from 'lucide-react';
 
 export const QuestMapSection = () => {
   const ref = useRef(null);

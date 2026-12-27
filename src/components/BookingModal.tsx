@@ -11,9 +11,10 @@ import {
   User,
   Mail,
   ExternalLink,
+  AlertCircle,
 } from 'lucide-react';
 import type { Language } from '../localization';
-import { sendLead } from '../utils/leadCapture';
+import { buildMailtoHref, sendLead } from '../utils/leadCapture';
 
 interface BookingModalProps {
   open: boolean;
@@ -51,6 +52,7 @@ export const BookingModal = ({ open, onClose, language }: BookingModalProps) => 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState(false);
 
   // Generate next 10 days (skip Sundays)
   const days = useMemo(() => {
@@ -72,6 +74,7 @@ export const BookingModal = ({ open, onClose, language }: BookingModalProps) => 
         setTime(null);
         setName('');
         setEmail('');
+        setBookingError(false);
       }, 300);
     }
   }, [open]);
@@ -287,21 +290,66 @@ export const BookingModal = ({ open, onClose, language }: BookingModalProps) => 
                       </div>
                     </div>
 
+                    {bookingError && (
+                      <div
+                        role="alert"
+                        className="mt-4 rounded-xl bg-red-500/10 border border-red-500/30 p-3.5 text-xs text-red-200 space-y-2.5"
+                      >
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                          <p>
+                            Booking could not be submitted automatically. Please confirm directly via email or Telegram so your slot is reserved.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <a
+                            href={buildMailtoHref({
+                              name: name.trim(),
+                              email: email.trim(),
+                              source: 'booking',
+                              bookingDate: date.toISOString(),
+                              bookingTime: time,
+                            })}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] font-medium hover:bg-[#D4AF37]/30 transition-colors"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            Send via Email (mailto)
+                          </a>
+                          <a
+                            href="https://t.me/Dr_eviluz"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400/10 border border-cyan-400/30 text-cyan-300 font-medium hover:bg-cyan-400/20 transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Confirm on Telegram
+                          </a>
+                        </div>
+                      </div>
+                    )}
+
                     <motion.button
                       whileHover={{ scale: canConfirm && !bookingSubmitting ? 1.02 : 1 }}
                       whileTap={{ scale: canConfirm && !bookingSubmitting ? 0.98 : 1 }}
                       onClick={async () => {
                         if (!canConfirm || !date || !time) return;
                         setBookingSubmitting(true);
+                        setBookingError(false);
                         try {
-                          await sendLead({
-                            name,
-                            email,
+                          const ok = await sendLead({
+                            name: name.trim(),
+                            email: email.trim(),
                             source: 'booking',
                             bookingDate: date.toISOString(),
                             bookingTime: time,
                           });
-                          setStep(3);
+                          if (ok) {
+                            setStep(3);
+                          } else {
+                            setBookingError(true);
+                          }
+                        } catch {
+                          setBookingError(true);
                         } finally {
                           setBookingSubmitting(false);
                         }

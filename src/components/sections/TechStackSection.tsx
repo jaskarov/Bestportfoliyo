@@ -1,6 +1,6 @@
 ﻿import { useRef, useState, useMemo } from 'react';
 import { motion, useInView } from 'framer-motion';
-import { Sparkles, Code2, Server, Brain, Terminal, Layers } from 'lucide-react';
+import { Terminal } from 'lucide-react';
 import { InteractiveGrid, TECH_ITEMS } from '../InteractiveGrid';
 
 export const TechStackSection = () => {

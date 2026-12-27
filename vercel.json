@@ -2,6 +2,6 @@
   "rewrites": [
     { "source": "/deck", "destination": "/deck.html" },
     { "source": "/slides", "destination": "/deck.html" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|deck\\.html|404\\.html|favicon\\.ico|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
   ]
 }

@@ -1,16 +1,59 @@
-﻿import { useRef } from 'react';
+﻿import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform } from 'framer-motion';
-import { Sparkles, ArrowRight, Calendar } from 'lucide-react';
-import { QuantumCore3D } from '../QuantumCore3D';
+import { ArrowRight, Calendar } from 'lucide-react';
 import { NeonBorderButton } from '../NeonBorderButton';
 import { MagneticSpringText } from '../MagneticSpringText';
-import { PCBTraceBorder } from '../PCBTraceBorder';
-import { SpatialTiltCard } from '../SpatialTiltCard';
-import { WebGPUCosmicCanvas } from '../WebGPUCosmicCanvas';
-import { CursorRingField } from '../CursorRingField';
+
+const QuantumCore3D = lazy(() =>
+  import('../QuantumCore3D').then((m) => ({ default: m.QuantumCore3D }))
+);
+const WebGPUCosmicCanvas = lazy(() =>
+  import('../WebGPUCosmicCanvas').then((m) => ({ default: m.WebGPUCosmicCanvas }))
+);
+const CursorRingField = lazy(() =>
+  import('../CursorRingField').then((m) => ({ default: m.CursorRingField }))
+);
+
+const useHeroVisualCapabilities = () => {
+  const [capabilities, setCapabilities] = useState(() => {
+    if (typeof window === 'undefined') {
+      return { reducedMotion: false, isCompactOrCoarse: false };
+    }
+    return {
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      isCompactOrCoarse:
+        window.innerWidth < 768 || window.matchMedia('(pointer: coarse)').matches,
+    };
+  });
+
+  useEffect(() => {
+    const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const pointerMq = window.matchMedia('(pointer: coarse)');
+
+    const update = () => {
+      setCapabilities({
+        reducedMotion: motionMq.matches,
+        isCompactOrCoarse: window.innerWidth < 768 || pointerMq.matches,
+      });
+    };
+
+    update();
+    motionMq.addEventListener('change', update);
+    pointerMq.addEventListener('change', update);
+    window.addEventListener('resize', update, { passive: true });
+    return () => {
+      motionMq.removeEventListener('change', update);
+      pointerMq.removeEventListener('change', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+
+  return capabilities;
+};
 
 export const HeroSection = ({ onBookCall }: { onBookCall: () => void }) => {
   const ref = useRef(null);
+  const { reducedMotion, isCompactOrCoarse } = useHeroVisualCapabilities();
   const { scrollYProgress } = useScroll({
     target: ref,
     offset: ['start start', 'end start'],
@@ -29,14 +72,23 @@ export const HeroSection = ({ onBookCall }: { onBookCall: () => void }) => {
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_120%,rgba(0,240,255,0.05),transparent_70%)]" />
       <div className="absolute inset-0 grid-pattern opacity-20 pointer-events-none" />
 
-      {/* Tier-1 WebGPU Gravitational Particle Engine (100k particles) */}
-      <WebGPUCosmicCanvas />
+      {/* Heavy 3D/GPU loops respect prefers-reduced-motion and downgrade on mobile/coarse pointers */}
+      {!reducedMotion && (
+        <Suspense fallback={null}>
+          {!isCompactOrCoarse && (
+            <>
+              {/* Tier-1 WebGPU Gravitational Particle Engine (80k particles on desktop fine pointers) */}
+              <WebGPUCosmicCanvas />
 
-      {/* Originkit WebGL Cursor Ring Field */}
-      <CursorRingField />
+              {/* Originkit WebGL Cursor Ring Field */}
+              <CursorRingField />
+            </>
+          )}
 
-      {/* Exquisite 3D Quantum Core Interactive Gyroscope */}
-      <QuantumCore3D />
+          {/* Exquisite 3D Quantum Core Interactive Gyroscope */}
+          <QuantumCore3D />
+        </Suspense>
+      )}
 
       {/* Hero Content Overlay */}
       <motion.div
@@ -156,17 +208,19 @@ export const HeroSection = ({ onBookCall }: { onBookCall: () => void }) => {
       </motion.div>
 
       {/* Interactive 3D Hint */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 1.2 }}
-        className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none"
-      >
-        <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/50 border border-white/10 text-[10px] font-mono text-white/40 tracking-wider backdrop-blur-md">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-ping" />
-          <span>DRAG 3D ARTIFACT TO ROTATE</span>
-        </div>
-      </motion.div>
+      {!reducedMotion && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 1.2 }}
+          className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none"
+        >
+          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/50 border border-white/10 text-[10px] font-mono text-white/40 tracking-wider backdrop-blur-md">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-ping" />
+            <span>DRAG 3D ARTIFACT TO ROTATE</span>
+          </div>
+        </motion.div>
+      )}
     </section>
   );
 };

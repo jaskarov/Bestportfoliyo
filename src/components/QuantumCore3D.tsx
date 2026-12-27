@@ -273,20 +273,25 @@ export const QuantumCore3D: React.FC = () => {
 
     // Resize
     const handleResize = () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
+      const width = Math.max(1, window.innerWidth);
+      const height = Math.max(1, window.innerHeight);
+      camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(width, height);
     };
     window.addEventListener('resize', handleResize);
 
     // ----------------------------------------------------
-    // 8. Silky 60/120 FPS Render Loop
+    // 8. Silky 60/120 FPS Render Loop + Context Recovery
     // ----------------------------------------------------
-    let animId: number;
-    let clock = new THREE.Clock();
+    let animId = 0;
+    let isDisposed = false;
+    let contextLost = false;
+    const clock = new THREE.Clock();
 
     const render = () => {
-      const delta = clock.getDelta();
+      if (isDisposed || contextLost) return;
       const time = clock.getElapsedTime();
 
       // Inertial damping & continuous organic orbit
@@ -337,10 +342,28 @@ export const QuantumCore3D: React.FC = () => {
       animId = requestAnimationFrame(render);
     };
 
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+      cancelAnimationFrame(animId);
+    };
+
+    const handleContextRestored = () => {
+      if (isDisposed) return;
+      contextLost = false;
+      render();
+    };
+
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
+
     render();
 
     return () => {
+      isDisposed = true;
       scrollTriggerInstance.kill();
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('mousemove', onPointerMove);
       window.removeEventListener('mouseup', onPointerUp);
@@ -351,6 +374,16 @@ export const QuantumCore3D: React.FC = () => {
       cancelAnimationFrame(animId);
 
       // Clean disposal
+      ring1NodesGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m.dispose());
+          } else {
+            obj.material.dispose();
+          }
+        }
+      });
       coreGeo.dispose();
       coreMat.dispose();
       wireGeo.dispose();
